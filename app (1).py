@@ -9,9 +9,9 @@ from sklearn.metrics.pairwise import cosine_similarity
 
 import google.generativeai as genai
 
-# =========================
-# CONFIGURATION PAGE
-# =========================
+# ==================================================
+# PAGE CONFIG
+# ==================================================
 
 st.set_page_config(
     page_title="ReviewMind",
@@ -21,9 +21,9 @@ st.set_page_config(
 st.title("🧠 ReviewMind")
 st.subheader("AI-Powered Customer Review Intelligence Platform")
 
-# =========================
+# ==================================================
 # GEMINI CONFIG
-# =========================
+# ==================================================
 
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
 
@@ -31,21 +31,31 @@ genai.configure(api_key=GEMINI_API_KEY)
 
 gemini_model = genai.GenerativeModel("gemini-2.5-flash")
 
-# =========================
+# ==================================================
 # FUNCTIONS
-# =========================
+# ==================================================
 
 def clean_text(text):
+
     text = str(text).lower()
+
     text = re.sub(r'[^a-zA-Z ]', '', text)
+
     return text
 
 
 def create_embeddings(texts, model):
-    return model.encode(texts)
+
+    embeddings = model.encode(
+        texts,
+        show_progress_bar=True
+    )
+
+    return embeddings
 
 
 def cluster_reviews(embeddings):
+
     clusterer = HDBSCAN(
         min_cluster_size=5,
         metric='euclidean'
@@ -56,11 +66,13 @@ def cluster_reviews(embeddings):
     return labels
 
 
-def get_cluster_examples(reviews, labels):
+def get_cluster_reviews(reviews, labels):
+
     clusters = {}
 
     for review, label in zip(reviews, labels):
 
+        # Ignore noise points
         if label == -1:
             continue
 
@@ -77,7 +89,7 @@ def generate_cluster_analysis(cluster_reviews):
     examples = "\n".join(cluster_reviews[:5])
 
     prompt = f"""
-    You are a marketing analyst.
+    You are a senior marketing analyst.
 
     Analyze these customer reviews.
 
@@ -85,12 +97,12 @@ def generate_cluster_analysis(cluster_reviews):
     {examples}
 
     Give:
-    1. A short cluster name
+    1. Cluster name
     2. Main issue or topic
     3. Business insight
     4. Recommendation
 
-    Keep it concise.
+    Keep the answer concise and professional.
     """
 
     response = gemini_model.generate_content(prompt)
@@ -112,6 +124,7 @@ def semantic_search(query, reviews, embeddings, model):
     results = []
 
     for idx in best_indices:
+
         results.append({
             "review": reviews[idx],
             "score": similarities[idx]
@@ -120,52 +133,74 @@ def semantic_search(query, reviews, embeddings, model):
     return results
 
 
-# =========================
-# MODEL
-# =========================
+# ==================================================
+# LOAD MODEL
+# ==================================================
 
-model = SentenceTransformer('all-MiniLM-L6-v2')
+@st.cache_resource
+def load_model():
 
-# =========================
+    model = SentenceTransformer(
+        'all-MiniLM-L6-v2'
+    )
+
+    return model
+
+
+model = load_model()
+
+# ==================================================
 # FILE UPLOAD
-# =========================
+# ==================================================
 
 upload = st.file_uploader(
     "📂 Upload your CSV dataset",
     type=["csv"]
 )
 
-# =========================
+# ==================================================
 # MAIN PIPELINE
-# =========================
+# ==================================================
 
 if upload:
 
+    # Load dataframe
     df = pd.read_csv(upload)
 
-    st.write("### Dataset Preview")
+    st.write("## 📊 Dataset Preview")
+
     st.dataframe(df.head())
 
-    # Column selection
+    # Select review column
     selected_column = st.selectbox(
         "Choose review column",
         df.columns
     )
 
     # Extract reviews
-    reviews = df[selected_column].dropna().astype(str).tolist()
+    reviews = (
+        df[selected_column]
+        .dropna()
+        .astype(str)
+        .tolist()
+    )
 
     st.success(f"{len(reviews)} reviews loaded.")
 
-    # =========================
+    # ==================================================
     # CLEANING
-    # =========================
+    # ==================================================
 
-    cleaned_reviews = [clean_text(r) for r in reviews]
+    cleaned_reviews = [
+        clean_text(review)
+        for review in reviews
+    ]
 
-    # =========================
+    st.success("Text cleaning completed.")
+
+    # ==================================================
     # EMBEDDINGS
-    # =========================
+    # ==================================================
 
     with st.spinner("Generating embeddings..."):
 
@@ -176,56 +211,66 @@ if upload:
 
     st.success("Embeddings generated.")
 
-    # =========================
+    # ==================================================
     # CLUSTERING
-    # =========================
+    # ==================================================
 
     with st.spinner("Clustering reviews..."):
 
-        labels = cluster_reviews(embeddings)
+        labels = cluster_reviews(
+            embeddings
+        )
 
     st.success("Clustering completed.")
 
-    # =========================
-    # CLUSTERS
-    # =========================
+    # ==================================================
+    # GET CLUSTERS
+    # ==================================================
 
-    clusters = get_cluster_examples(
+    clusters = get_cluster_reviews(
         reviews,
         labels
     )
 
-    st.write("## 📊 Detected Clusters")
+    # ==================================================
+    # DISPLAY CLUSTERS
+    # ==================================================
+
+    st.write("# 📌 Detected Themes")
 
     for cluster_id, cluster_data in clusters.items():
 
-        st.write(f"### Cluster {cluster_id}")
+        st.write(f"## Cluster {cluster_id}")
 
-        st.write("#### Sample Reviews")
+        st.write("### Sample Reviews")
 
         for review in cluster_data[:3]:
+
             st.write(f"- {review}")
 
-        # =========================
+        # ==================================================
         # LLM ANALYSIS
-        # =========================
+        # ==================================================
 
-        with st.spinner("Generating AI insight..."):
+        with st.spinner(
+            "Generating AI insight..."
+        ):
 
             analysis = generate_cluster_analysis(
                 cluster_data
             )
 
-        st.write("#### 🤖 AI Analysis")
+        st.write("### 🤖 AI Analysis")
+
         st.write(analysis)
 
         st.divider()
 
-    # =========================
+    # ==================================================
     # SEMANTIC SEARCH
-    # =========================
+    # ==================================================
 
-    st.write("## 🔎 Semantic Search")
+    st.write("# 🔎 Semantic Search")
 
     query = st.text_input(
         "Search customer opinions"
@@ -240,12 +285,12 @@ if upload:
             model
         )
 
-        st.write("### Top Matching Reviews")
+        st.write("## Top Matching Reviews")
 
         for result in results:
 
             st.write(
-                f"**Score:** {result['score']:.2f}"
+                f"### Similarity Score: {result['score']:.2f}"
             )
 
             st.write(result["review"])
